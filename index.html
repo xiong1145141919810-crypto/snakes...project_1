@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🐍 贪吃蛇</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    overflow: hidden;
+  }
+
+  .container {
+    text-align: center;
+  }
+
+  h1 {
+    color: #e94560;
+    font-size: 2.5rem;
+    margin-bottom: 10px;
+    text-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+    letter-spacing: 4px;
+  }
+
+  .score-board {
+    display: flex;
+    justify-content: center;
+    gap: 40px;
+    margin-bottom: 12px;
+  }
+
+  .score-item {
+    color: #fff;
+    font-size: 1.1rem;
+    background: #16213e;
+    padding: 8px 20px;
+    border-radius: 20px;
+    border: 1px solid #0f3460;
+  }
+
+  .score-item span {
+    color: #e94560;
+    font-weight: bold;
+    font-size: 1.3rem;
+  }
+
+  canvas {
+    border: 2px solid #0f3460;
+    border-radius: 8px;
+    background: #0a0a1a;
+    box-shadow: 0 0 30px rgba(233, 69, 96, 0.2), inset 0 0 60px rgba(0,0,0,0.3);
+    display: block;
+    margin: 0 auto;
+  }
+
+  .controls {
+    margin-top: 16px;
+    color: #aaa;
+    font-size: 0.9rem;
+    letter-spacing: 2px;
+  }
+
+  .controls kbd {
+    background: #16213e;
+    border: 1px solid #0f3460;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-family: inherit;
+    color: #e94560;
+  }
+
+  .game-over-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(0,0,0,0.7);
+    justify-content: center;
+    align-items: center;
+    flex-direction: column;
+    z-index: 10;
+  }
+
+  .game-over-overlay.show {
+    display: flex;
+  }
+
+  .game-over-box {
+    background: #16213e;
+    padding: 40px 50px;
+    border-radius: 16px;
+    text-align: center;
+    border: 2px solid #e94560;
+    box-shadow: 0 0 50px rgba(233, 69, 96, 0.3);
+  }
+
+  .game-over-box h2 {
+    color: #e94560;
+    font-size: 2rem;
+    margin-bottom: 10px;
+  }
+
+  .game-over-box .final-score {
+    color: #fff;
+    font-size: 1.5rem;
+    margin-bottom: 20px;
+  }
+
+  .game-over-box button {
+    background: #e94560;
+    color: #fff;
+    border: none;
+    padding: 12px 36px;
+    font-size: 1.1rem;
+    border-radius: 25px;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.2s;
+  }
+
+  .game-over-box button:hover {
+    background: #c23152;
+    transform: scale(1.05);
+    box-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>🐍 贪吃蛇</h1>
+
+  <div class="score-board">
+    <div class="score-item">🍎 得分 <span id="score">0</span></div>
+    <div class="score-item">🏆 最高 <span id="best">0</span></div>
+  </div>
+
+  <canvas id="canvas" width="400" height="400"></canvas>
+
+  <div class="controls">
+    使用 <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> 或 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 控制方向
+  </div>
+</div>
+
+<div class="game-over-overlay" id="overlay">
+  <div class="game-over-box">
+    <h2>游戏结束！</h2>
+    <p class="final-score">最终得分：<span id="finalScore">0</span></p>
+    <button id="restartBtn">🔄 再来一局</button>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+
+  const GRID = 20;          // 每格像素
+  const COLS = canvas.width / GRID;   // 20
+  const ROWS = canvas.height / GRID;  // 20
+
+  let snake, food, dir, nextDir, score, best, gameLoop, running, speed;
+
+  // 从 localStorage 读取最高分
+  best = parseInt(localStorage.getItem('snakeBest') || '0');
+  document.getElementById('best').textContent = best;
+
+  function init() {
+    // 蛇初始位置：中间偏左，长度 3
+    snake = [
+      { x: 10, y: 10 },
+      { x: 9, y: 10 },
+      { x: 8, y: 10 },
+    ];
+    dir = { x: 1, y: 0 };   // 初始向右
+    nextDir = { x: 1, y: 0 };
+    score = 0;
+    speed = 100;            // ms/帧
+
+    document.getElementById('score').textContent = score;
+    document.getElementById('overlay').classList.remove('show');
+
+    placeFood();
+    running = true;
+    gameLoop = setTimeout(tick, speed);
+  }
+
+  function placeFood() {
+    const occupied = new Set(snake.map(s => `${s.x},${s.y}`));
+    const free = [];
+    for (let x = 0; x < COLS; x++) {
+      for (let y = 0; y < ROWS; y++) {
+        if (!occupied.has(`${x},${y}`)) free.push({ x, y });
+      }
+    }
+    if (free.length === 0) {
+      // 赢了！蛇铺满整个网格
+      gameWin();
+      return;
+    }
+    food = free[Math.floor(Math.random() * free.length)];
+  }
+
+  function tick() {
+    if (!running) return;
+
+    // 更新方向
+    dir = { ...nextDir };
+
+    // 计算新头部
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+    // 撞墙检测
+    if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+      gameOver();
+      return;
+    }
+
+    // 撞自己检测
+    if (snake.some(s => s.x === head.x && s.y === head.y)) {
+      gameOver();
+      return;
+    }
+
+    snake.unshift(head);
+
+    // 吃到食物
+    if (head.x === food.x && head.y === food.y) {
+      score += 10;
+      document.getElementById('score').textContent = score;
+      placeFood();
+      // 加速
+      if (speed > 50) {
+        speed -= 2;
+      }
+    } else {
+      snake.pop();
+    }
+
+    draw();
+    gameLoop = setTimeout(tick, speed);
+  }
+
+  function draw() {
+    // 清空画布
+    ctx.fillStyle = '#0a0a1a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 画网格线（淡）
+    ctx.strokeStyle = 'rgba(15, 52, 96, 0.15)';
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= COLS; x++) {
+      ctx.beginPath();
+      ctx.moveTo(x * GRID, 0);
+      ctx.lineTo(x * GRID, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= ROWS; y++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y * GRID);
+      ctx.lineTo(canvas.width, y * GRID);
+      ctx.stroke();
+    }
+
+    // 画食物
+    const fx = food.x * GRID, fy = food.y * GRID;
+    // 光晕
+    ctx.shadowColor = '#e94560';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#e94560';
+    ctx.beginPath();
+    ctx.arc(fx + GRID / 2, fy + GRID / 2, GRID / 2 - 2, 0, Math.PI * 2);
+    ctx.fill();
+    // 高光
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ff6b81';
+    ctx.beginPath();
+    ctx.arc(fx + GRID / 2 - 2, fy + GRID / 2 - 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 画蛇
+    snake.forEach((seg, i) => {
+      const sx = seg.x * GRID, sy = seg.y * GRID;
+      const pad = 1;
+
+      if (i === 0) {
+        // 蛇头 — 亮色
+        ctx.shadowColor = '#00d2ff';
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = '#00d2ff';
+        roundRect(sx + pad, sy + pad, GRID - pad * 2, GRID - pad * 2, 6);
+
+        // 眼睛
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fff';
+        const ex = sx + GRID / 2, ey = sy + GRID / 2;
+        if (dir.x === 1) { // 右
+          ctx.fillRect(ex + 2, ey - 4, 3, 3);
+          ctx.fillRect(ex + 2, ey + 1, 3, 3);
+        } else if (dir.x === -1) { // 左
+          ctx.fillRect(ex - 5, ey - 4, 3, 3);
+          ctx.fillRect(ex - 5, ey + 1, 3, 3);
+        } else if (dir.y === -1) { // 上
+          ctx.fillRect(ex - 4, ey - 5, 3, 3);
+          ctx.fillRect(ex + 1, ey - 5, 3, 3);
+        } else { // 下
+          ctx.fillRect(ex - 4, ey + 2, 3, 3);
+          ctx.fillRect(ex + 1, ey + 2, 3, 3);
+        }
+      } else {
+        // 蛇身 — 渐变
+        const ratio = 1 - i / snake.length;
+        const g = Math.floor(180 + ratio * 75);
+        const b = Math.floor(200 + ratio * 55);
+        ctx.shadowColor = `rgba(0, ${g}, ${b}, 0.6)`;
+        ctx.shadowBlur = 6;
+        ctx.fillStyle = `rgb(0, ${g}, ${b})`;
+        roundRect(sx + pad, sy + pad, GRID - pad * 2, GRID - pad * 2, 5);
+      }
+    });
+    ctx.shadowBlur = 0;
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function gameOver() {
+    running = false;
+    clearTimeout(gameLoop);
+
+    // 更新最高分
+    if (score > best) {
+      best = score;
+      localStorage.setItem('snakeBest', best);
+      document.getElementById('best').textContent = best;
+    }
+
+    document.getElementById('finalScore').textContent = score;
+    document.getElementById('overlay').classList.add('show');
+
+    // 闪烁效果
+    drawDeathFlash();
+  }
+
+  function drawDeathFlash() {
+    let flashes = 0;
+    const flash = () => {
+      if (flashes >= 3) return;
+      ctx.fillStyle = flashes % 2 === 0 ? 'rgba(233, 69, 96, 0.3)' : 'rgba(0,0,0,0)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      flashes++;
+      setTimeout(flash, 150);
+    };
+    flash();
+  }
+
+  function gameWin() {
+    running = false;
+    clearTimeout(gameLoop);
+    alert('🎉 恭喜！你赢了！蛇已经铺满整个屏幕！');
+    init();
+  }
+
+  // 键盘控制
+  document.addEventListener('keydown', e => {
+    const key = e.key.toLowerCase();
+
+    const keyMap = {
+      'arrowup':    { x: 0, y: -1 },
+      'arrowdown':  { x: 0, y: 1 },
+      'arrowleft':  { x: -1, y: 0 },
+      'arrowright': { x: 1, y: 0 },
+      'w': { x: 0, y: -1 },
+      's': { x: 0, y: 1 },
+      'a': { x: -1, y: 0 },
+      'd': { x: 1, y: 0 },
+    };
+
+    const newDir = keyMap[key];
+    if (!newDir) return;
+
+    // 防止掉头（不能朝反方向走）
+    if (newDir.x === -dir.x && newDir.y === -dir.y) return;
+
+    nextDir = newDir;
+    e.preventDefault();
+  });
+
+  // 重新开始按钮
+  document.getElementById('restartBtn').addEventListener('click', init);
+
+  // 点击覆盖层空白区域也重新开始
+  document.getElementById('overlay').addEventListener('click', function(e) {
+    if (e.target === this) init();
+  });
+
+  // 启动！
+  init();
+</script>
+</body>
+</html>
